@@ -85,22 +85,22 @@ module.exports = async function handler(req, res) {
   const customer_wa = normalizeWA(rawWA);
 
   try {
-    // ── 1. Cek blokir WA ─────────────────────────────────────────────
-    const blocked = await sbGet('blocked_wa',
-      `?wa_number=eq.${encodeURIComponent(customer_wa)}&select=id&limit=1`);
-    if (blocked?.length > 0) {
-      // Diam-diam batal — jangan beri tahu customer
-      return res.status(200).json({ ok: true, blocked: true });
-    }
-
-    // ── 2. Get product + checkout page (parallel) ─────────────────────
+    // ── 1. Get product + checkout page (parallel) — before blocked check so we have tenant_id
     const [products, checkoutPages] = await Promise.all([
-      sbGet('products', `?id=eq.${product_id}&select=id,name,slug,price,pixel_id,access_token,tiktok_pixel_id,tiktok_access_token,gtm_id,followup_welcome,followup_redirect&limit=1`),
+      sbGet('products', `?id=eq.${product_id}&select=id,name,slug,price,pixel_id,access_token,tiktok_pixel_id,tiktok_access_token,gtm_id,followup_welcome,followup_redirect,tenant_id&limit=1`),
       sbGet('checkout_pages', `?id=eq.${checkout_page_id}&select=id,pixel_event&limit=1`),
     ]);
     const product     = products[0];
     const checkoutPage = checkoutPages[0];
     if (!product) return res.status(404).json({ error: 'Produk tidak ditemukan' });
+
+    // ── 2. Cek blokir WA (pakai tenant_id dari product) ──────────────
+    const blockedTenantQ = product.tenant_id ? `&tenant_id=eq.${product.tenant_id}` : '';
+    const blocked = await sbGet('blocked_wa',
+      `?wa_number=eq.${encodeURIComponent(customer_wa)}${blockedTenantQ}&select=id&limit=1`);
+    if (blocked?.length > 0) {
+      return res.status(200).json({ ok: true, blocked: true });
+    }
 
     // ── 3. Get assigned CS + rotator (parallel) ───────────────────────
     const [assignedRows, rotatorRows] = await Promise.all([
@@ -139,6 +139,7 @@ module.exports = async function handler(req, res) {
     const orderData = await sbPost('orders', {
       checkout_page_id, product_id,
       cs_id:            cs?.id || null,
+      tenant_id:        product.tenant_id || null,
       customer_name,
       customer_wa,
       customer_email:   customer_email   || null,

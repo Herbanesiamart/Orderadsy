@@ -17,6 +17,7 @@ const SUPABASE_URL         = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 const FONNTE_TOKEN         = process.env.FONNTE_TOKEN_REKAP;
 const ANTHROPIC_API_KEY    = process.env.ANTHROPIC_API_KEY;
+// Fallback global SPV — dipakai kalau tenant tidak punya spv_wa_numbers sendiri
 const SPV_WA_NUMBERS       = (process.env.SPV_WA_NUMBERS || '').split(',').map(s => s.trim()).filter(Boolean);
 
 // ── Helpers ──────────────────────────────────────────────
@@ -108,19 +109,29 @@ module.exports = async function handler(req, res) {
   console.log(`[Rekap] Proses rekap untuk: ${label} (${start} - ${end})`);
 
   try {
+    // 0. Fetch semua tenants (untuk SPV numbers per tenant)
+    const tenants = await sbFetch('tenants?select=id,name,spv_wa_numbers');
+    const tenantMap = {};
+    for (const t of tenants) tenantMap[t.id] = t;
+
     // 1. Fetch semua order kemarin + join cs_team + products
     const orders = await sbFetch(
-      `orders?select=id,status,cs_id,product_id,cs_team(id,name,wa_number),products(name)&created_at=gte.${start}&created_at=lt.${end}&order=created_at.asc`
+      `orders?select=id,status,cs_id,product_id,tenant_id,cs_team(id,name,wa_number),products(name)&created_at=gte.${start}&created_at=lt.${end}&order=created_at.asc`
     );
 
-    // 2. Agregasi per CS
-    const csMap = {}; // { cs_id: { name, wa_number, total, closing, products: { product_name: { total, closing } } } }
+    // 2. Agregasi per tenant → per CS
+    // { tenant_id: { csMap: { cs_id: { name, wa, total, closing, products } } } }
+    const byTenant = {};
     for (const o of orders) {
+      const tid    = o.tenant_id || '__none__';
       const csId   = o.cs_id;
       const csName = o.cs_team?.name || 'Unknown CS';
       const csWa   = o.cs_team?.wa_number || '';
       const prodName = o.products?.name || 'Unknown';
       const isClosing = o.status === 'closing';
+
+      if (!byTenant[tid]) byTenant[tid] = {};
+      const csMap = byTenant[tid];
 
       if (!csMap[csId]) csMap[csId] = { name: csName, wa: csWa, total: 0, closing: 0, products: {} };
       csMap[csId].total++;
@@ -131,17 +142,22 @@ module.exports = async function handler(req, res) {
       if (isClosing) csMap[csId].products[prodName].closing++;
     }
 
-    // 3. Kirim WA ke masing-masing CS
-    const csResults = [];
-    for (const [csId, cs] of Object.entries(csMap)) {
-      if (!cs.wa) { console.warn('[Rekap] CS tanpa WA number:', cs.name); continue; }
+    // 3. Per tenant: kirim WA ke CS + rekap SPV
+    let totalCsSent = 0;
+    for (const [tid, csMap] of Object.entries(byTenant)) {
+      const tenant = tenantMap[tid] || {};
+      const tenantName = tenant.name || 'OrderAdsy';
 
-      const rate = cs.total > 0 ? Math.round((cs.closing / cs.total) * 100) : 0;
-      const motivasi = await generateMotivasi(cs.name, cs.total, cs.closing, rate);
+      // Kirim WA ke masing-masing CS
+      const csResults = [];
+      for (const [csId, cs] of Object.entries(csMap)) {
+        if (!cs.wa) { console.warn('[Rekap] CS tanpa WA number:', cs.name); continue; }
 
-      const rateEmoji = rate >= 70 ? '🔥' : rate >= 40 ? '📈' : '💪';
+        const rate = cs.total > 0 ? Math.round((cs.closing / cs.total) * 100) : 0;
+        const motivasi = await generateMotivasi(cs.name, cs.total, cs.closing, rate);
+        const rateEmoji = rate >= 70 ? '🔥' : rate >= 40 ? '📈' : '💪';
 
-      const msg =
+        const msg =
 `Halo *${cs.name}* 👋
 
 📊 *Rekap Harian — ${label}*
@@ -151,52 +167,56 @@ module.exports = async function handler(req, res) {
 ${rateEmoji} Closing Rate: *${rate}%*
 ${motivasi ? `\n💬 _${motivasi}_` : ''}
 
-— OrderAdsy`;
+— ${tenantName}`;
 
-      await sendWA(cs.wa, msg);
-      console.log(`[Rekap] Terkirim ke CS: ${cs.name} (${cs.wa})`);
-      csResults.push({ name: cs.name, wa: cs.wa, total: cs.total, closing: cs.closing, rate, products: cs.products });
-    }
-
-    // 4. Susun rekap SPV per produk
-    if (SPV_WA_NUMBERS.length > 0) {
-      // Agregasi per produk
-      const prodMap = {}; // { product_name: [{ csName, total, closing }] }
-      for (const cs of csResults) {
-        for (const [prodName, stat] of Object.entries(cs.products)) {
-          if (!prodMap[prodName]) prodMap[prodName] = [];
-          prodMap[prodName].push({ name: cs.name, total: stat.total, closing: stat.closing });
-        }
+        await sendWA(cs.wa, msg);
+        console.log(`[Rekap] Terkirim ke CS: ${cs.name} (${cs.wa}) [${tenantName}]`);
+        csResults.push({ name: cs.name, wa: cs.wa, total: cs.total, closing: cs.closing, rate, products: cs.products });
+        totalCsSent++;
       }
 
-      const grandTotal   = csResults.reduce((a, c) => a + c.total, 0);
-      const grandClosing = csResults.reduce((a, c) => a + c.closing, 0);
-      const grandRate    = grandTotal > 0 ? Math.round((grandClosing / grandTotal) * 100) : 0;
+      // Rekap SPV per tenant
+      const spvNumbers = (tenant.spv_wa_numbers || '').split(',').map(s => s.trim()).filter(Boolean);
+      // Fallback ke global SPV_WA_NUMBERS kalau tenant tidak punya
+      const targetSpv = spvNumbers.length > 0 ? spvNumbers : (tid === '__none__' ? SPV_WA_NUMBERS : []);
 
-      let spvMsg = `📊 *Rekap Harian Semua CS*\n*${label}*\n`;
-
-      for (const [prodName, csList] of Object.entries(prodMap)) {
-        spvMsg += `\n🛍️ *${prodName}*\n`;
-        for (const cs of csList) {
-          const r = cs.total > 0 ? Math.round((cs.closing / cs.total) * 100) : 0;
-          spvMsg += `• ${cs.name}: ${cs.total} order, ${cs.closing} closing (${r}%)\n`;
+      if (targetSpv.length > 0 && csResults.length > 0) {
+        const prodMap = {};
+        for (const cs of csResults) {
+          for (const [prodName, stat] of Object.entries(cs.products)) {
+            if (!prodMap[prodName]) prodMap[prodName] = [];
+            prodMap[prodName].push({ name: cs.name, total: stat.total, closing: stat.closing });
+          }
         }
-      }
 
-      const rateEmoji = grandRate >= 70 ? '🔥' : grandRate >= 40 ? '📈' : '💪';
-      spvMsg +=
+        const grandTotal   = csResults.reduce((a, c) => a + c.total, 0);
+        const grandClosing = csResults.reduce((a, c) => a + c.closing, 0);
+        const grandRate    = grandTotal > 0 ? Math.round((grandClosing / grandTotal) * 100) : 0;
+
+        let spvMsg = `📊 *Rekap Harian Semua CS — ${tenantName}*\n*${label}*\n`;
+        for (const [prodName, csList] of Object.entries(prodMap)) {
+          spvMsg += `\n🛍️ *${prodName}*\n`;
+          for (const cs of csList) {
+            const r = cs.total > 0 ? Math.round((cs.closing / cs.total) * 100) : 0;
+            spvMsg += `• ${cs.name}: ${cs.total} order, ${cs.closing} closing (${r}%)\n`;
+          }
+        }
+
+        const rateEmoji = grandRate >= 70 ? '🔥' : grandRate >= 40 ? '📈' : '💪';
+        spvMsg +=
 `\n📈 *Total Keseluruhan*
 Order: *${grandTotal}* | Closing: *${grandClosing}* | Rate: ${rateEmoji} *${grandRate}%*
 
-— OrderAdsy`;
+— ${tenantName}`;
 
-      for (const spvWa of SPV_WA_NUMBERS) {
-        await sendWA(spvWa, spvMsg);
-        console.log(`[Rekap] Terkirim ke SPV: ${spvWa}`);
+        for (const spvWa of targetSpv) {
+          await sendWA(spvWa, spvMsg);
+          console.log(`[Rekap] Terkirim ke SPV: ${spvWa} [${tenantName}]`);
+        }
       }
     }
 
-    return res.status(200).json({ ok: true, date: label, cs_count: csResults.length });
+    return res.status(200).json({ ok: true, date: label, cs_count: totalCsSent });
 
   } catch(e) {
     console.error('[Rekap] Error:', e.message);

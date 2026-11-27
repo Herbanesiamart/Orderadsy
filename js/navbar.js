@@ -38,7 +38,9 @@ function renderNavbar(activePage) {
       <a href="orders.html" class="nav-link ${activePage==='orders'?'active':''}">Orders</a>
     </nav>
     <div class="navbar-right">
-      ${admin ? `<a href="products-add.html" class="btn-add-product">＋ Add Product</a>` : `<span style="font-size:13px;color:var(--gray-500);font-weight:500;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>${csName || 'CS'}</span>`}
+      ${admin
+        ? `<span style="font-size:12px;color:var(--gray-400);font-weight:600;margin-right:4px;">${(typeof getTenantName === 'function' && getTenantName()) || ''}</span><a href="products-add.html" class="btn-add-product">＋ Add Product</a>`
+        : `<span style="font-size:13px;color:var(--gray-500);font-weight:500;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>${csName || 'CS'}</span>`}
       <div class="notif-wrapper" id="notifWrapper">
         <button class="icon-btn" id="notifBtn" title="Notifikasi" onclick="toggleNotif(event)">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -147,10 +149,11 @@ function _saveReadIds() {
 async function fetchNotifications() {
   try {
     const csFilter = (typeof getCSId === 'function' && getCSId()) ? `&cs_id=eq.${getCSId()}` : '';
+    const tFilter  = (typeof getTenantId === 'function' && getTenantId()) ? `&tenant_id=eq.${getTenantId()}` : '';
     // 30 hari terakhir, tanpa limit count — yang sudah dibaca disembunyikan di render
     const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     const orders = await sbGet('orders',
-      `?order=created_at.desc&created_at=gte.${since}&select=id,customer_name,created_at,product_id,products(name)${csFilter}`
+      `?order=created_at.desc&created_at=gte.${since}&select=id,customer_name,created_at,product_id,products(name)${csFilter}${tFilter}`
     );
     _notifData = orders;
     renderNotifList();
@@ -305,6 +308,10 @@ function _subscribeNotifRealtime() {
           // CS filter — skip kalau bukan ordernya
           const csId = (typeof getCSId === 'function') ? getCSId() : null;
           if (csId && payload.new?.cs_id !== csId) return;
+
+          // Tenant filter — skip kalau bukan tenant-nya
+          const tenantId = (typeof getTenantId === 'function') ? getTenantId() : null;
+          if (tenantId && payload.new?.tenant_id !== tenantId) return;
 
           playOrderSound();
 

@@ -1,9 +1,7 @@
 const SUPABASE_URL = 'https://bdoodcaxizksnhxunjky.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJkb29kY2F4aXprc25oeHVuamt5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgzNTIxNzYsImV4cCI6MjEwMzkyODE3Nn0.5OX4tunpCbAbaMb7NtEDiuxpxtHw8LoCC4iN1A4Dkds';
 
-// Admin credentials (single login)
-const ADMIN_USER = 'Adsy';
-const ADMIN_PASS = 'Sukses2026';
+// No hardcoded admin — login via tenants table
 
 function getSupabaseHeaders() {
   return {
@@ -72,10 +70,18 @@ function getAuthData() {
   try { return JSON.parse(sessionStorage.getItem('oa_auth')); } catch { return null; }
 }
 
-function isLoggedIn() { return !!getAuthData(); }
-function isAdmin()    { return getAuthData()?.role === 'admin'; }
-function getCSId()    { return getAuthData()?.cs_id || null; }
-function getCSName()  { return getAuthData()?.cs_name || null; }
+function isLoggedIn()   { return !!getAuthData(); }
+function isAdmin()      { return getAuthData()?.role === 'admin'; }
+function getCSId()      { return getAuthData()?.cs_id || null; }
+function getCSName()    { return getAuthData()?.cs_name || null; }
+function getTenantId()  { return getAuthData()?.tenant_id || null; }
+function getTenantName(){ return getAuthData()?.tenant_name || null; }
+
+// Helper: returns Supabase filter string for tenant_id
+function tenantFilter() {
+  const tid = getTenantId();
+  return tid ? `&tenant_id=eq.${tid}` : '';
+}
 
 function requireAuth() {
   if (!isLoggedIn()) window.location.href = 'login.html';

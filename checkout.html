@@ -276,7 +276,7 @@
 
     try {
       // Step 1: load product dulu (butuh product.id untuk query berikutnya)
-      const products = await sbGet('products', `?slug=eq.${slug}&status=eq.active&limit=1&select=id,name,slug,price,pixel_id,access_token,gtm_id,tiktok_pixel_id,tiktok_access_token,followup_welcome,followup_redirect,followup_templates,status`);
+      const products = await sbGet('products', `?slug=eq.${slug}&status=eq.active&limit=1&select=id,name,slug,price,pixel_id,access_token,gtm_id,tiktok_pixel_id,tiktok_access_token,followup_welcome,followup_redirect,followup_templates,status,tenant_id`);
       if (!products.length) { showError(); return; }
       product = products[0];
 
@@ -412,6 +412,7 @@
           session_id:       _abandonSession,
           checkout_page_id: checkoutPage.id,
           product_id:       product.id,
+          tenant_id:        product.tenant_id || null,
           customer_name:    getFieldVal('nama') || null,
           customer_wa:      normalizeWA(getFieldVal('wa')) || null,
           customer_address: getFieldVal('alamat') || null,

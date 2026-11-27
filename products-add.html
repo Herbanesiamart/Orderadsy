@@ -316,7 +316,7 @@
 
   async function loadCSList() {
     try {
-      allCS = await sbGet('cs_team', '?is_active=eq.true&order=name.asc');
+      allCS = await sbGet('cs_team', `?is_active=eq.true&order=name.asc${tenantFilter()}`);
       const el = document.getElementById('csList');
       if (!allCS.length) {
         el.innerHTML = `<div style="text-align:center;padding:24px;color:var(--gray-400);">Belum ada CS. <a href="others-cs.html" target="_blank">Tambah CS dulu</a></div>`;
@@ -368,6 +368,7 @@
         status:        document.getElementById('pStatus').value,
         pixel_id:      document.getElementById('pPixelId').value.trim() || null,
         access_token:  document.getElementById('pAccessToken').value.trim() || null,
+        tenant_id:     getTenantId(),
       });
 
       const productId = result[0].id;

@@ -81,7 +81,7 @@
 
   async function loadBlocked() {
     try {
-      blockedData = await sbGet('blocked_wa', '?order=created_at.desc');
+      blockedData = await sbGet('blocked_wa', `?order=created_at.desc${tenantFilter()}`);
       renderList();
     } catch(e) {
       document.getElementById('blockedList').innerHTML = `<div style="color:var(--red);">Gagal load: ${e.message}</div>`;
@@ -132,7 +132,7 @@
     }
 
     try {
-      await sbPost('blocked_wa', { wa_number: waFormatted, note: note || null });
+      await sbPost('blocked_wa', { wa_number: waFormatted, note: note || null, tenant_id: getTenantId() });
       showToast('Nomor berhasil diblokir', 'success');
       closeModal();
       loadBlocked();

@@ -81,18 +81,19 @@
     try {
       const rpcBody = {};
       if (from && to) { rpcBody.from_date = from.toISOString(); rpcBody.to_date = to.toISOString(); }
+      if (getTenantId()) rpcBody.p_tenant_id = getTenantId();
 
       const dateQ = (rpcBody.from_date && rpcBody.to_date)
         ? `&created_at=gte.${rpcBody.from_date}&created_at=lte.${rpcBody.to_date}` : '';
 
       const [products, orderStats, omsetRows] = await Promise.all([
-        sbGet('products', '?order=created_at.desc&select=id,name,price,status,slug'),
+        sbGet('products', `?order=created_at.desc&select=id,name,price,status,slug${tenantFilter()}`),
         fetch(`${SUPABASE_URL}/rest/v1/rpc/get_product_stats`, {
           method: 'POST',
           headers: getSupabaseHeaders(),
           body: JSON.stringify(rpcBody),
         }).then(r => r.json()).catch(() => []),
-        sbGet('orders', `?select=product_id,closing_value&status=eq.closing${dateQ}`).catch(() => []),
+        sbGet('orders', `?select=product_id,closing_value&status=eq.closing${dateQ}${tenantFilter()}`).catch(() => []),
       ]);
 
       const statsMap = {};

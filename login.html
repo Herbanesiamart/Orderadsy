@@ -59,19 +59,32 @@
     btn.disabled = true;
     btn.textContent = 'Memproses...';
 
-    // Coba login admin dulu
-    if (u.toLowerCase() === ADMIN_USER.toLowerCase() && p === ADMIN_PASS) {
-      sessionStorage.setItem('oa_auth', JSON.stringify({ role: 'admin' }));
-      window.location.href = 'dashboard.html';
-      return;
-    }
+    // Coba login admin via tenants table (case-insensitive username)
+    try {
+      const tenants = await sbGet('tenants', `?username=ilike.${encodeURIComponent(u)}&select=id,username,password,name&limit=1`);
+      const tenant = tenants[0];
+      if (tenant && tenant.password === p) {
+        sessionStorage.setItem('oa_auth', JSON.stringify({
+          role: 'admin',
+          tenant_id: tenant.id,
+          tenant_name: tenant.name,
+        }));
+        window.location.href = 'dashboard.html';
+        return;
+      }
+    } catch(err) { /* lanjut ke CS login */ }
 
     // Coba login CS pakai email + password
     try {
-      const res = await sbGet('cs_team', `?email=eq.${encodeURIComponent(u)}&select=id,name,email,password,is_active`);
+      const res = await sbGet('cs_team', `?email=eq.${encodeURIComponent(u)}&select=id,name,email,password,is_active,tenant_id`);
       const cs = res[0];
       if (cs && cs.password === p && cs.is_active) {
-        sessionStorage.setItem('oa_auth', JSON.stringify({ role: 'cs', cs_id: cs.id, cs_name: cs.name }));
+        sessionStorage.setItem('oa_auth', JSON.stringify({
+          role: 'cs',
+          cs_id: cs.id,
+          cs_name: cs.name,
+          tenant_id: cs.tenant_id,
+        }));
         window.location.href = 'dashboard.html';
         return;
       }

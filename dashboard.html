@@ -190,9 +190,9 @@
       }
     );
 
-    // Load products untuk filter — CS hanya lihat produk miliknya
+    // Load products untuk filter — CS hanya lihat produk miliknya, admin lihat produk tenant-nya
     try {
-      let productsQuery = '?select=id,name&order=name.asc';
+      let productsQuery = `?select=id,name&order=name.asc${tenantFilter()}`;
       if (getCSId()) {
         // Ambil product_id yang di-assign ke CS ini
         const assigned = await sbGet('product_cs', `?cs_id=eq.${getCSId()}&select=product_id`);
@@ -228,6 +228,7 @@
     _currentProductId = document.getElementById('productFilter')?.value || '';
     const csFilter      = getCSId()            ? `&cs_id=eq.${getCSId()}`                  : '';
     const productFilter = _currentProductId    ? `&product_id=eq.${_currentProductId}`     : '';
+    const tFilter       = tenantFilter();
 
     try {
       // 1 fetch untuk semua KPI + chart data
@@ -238,10 +239,11 @@
       }
       if (getCSId())         params.push(`cs_id=eq.${getCSId()}`);
       if (_currentProductId) params.push(`product_id=eq.${_currentProductId}`);
+      if (getTenantId())     params.push(`tenant_id=eq.${getTenantId()}`);
 
       const [orders, recent] = await Promise.all([
         sbGetAll('orders', '?' + params.join('&')),
-        sbGet('orders', `?select=id,customer_name,status,created_at,product_id,products(name)&order=created_at.desc&limit=8${csFilter}${productFilter}${from && to ? `&created_at=gte.${from.toISOString()}&created_at=lte.${to.toISOString()}` : ''}`),
+        sbGet('orders', `?select=id,customer_name,status,created_at,product_id,products(name)&order=created_at.desc&limit=8${csFilter}${productFilter}${tFilter}${from && to ? `&created_at=gte.${from.toISOString()}&created_at=lte.${to.toISOString()}` : ''}`),
       ]);
 
       // Hitung semua KPI client-side dari 1 dataset
@@ -507,7 +509,7 @@
       const dateF = _currentFrom && _currentTo
         ? `&created_at=gte.${_currentFrom.toISOString()}&created_at=lte.${_currentTo.toISOString()}`
         : '';
-      const orders = await sbGet('orders', `?status=eq.${status}${dateF}${csFilter}${productFilter}&select=id,customer_name,customer_wa,customer_address,customer_city,created_at,fu_count,last_fu_at,products(name,followup_templates),cs_team(name)&order=created_at.desc&limit=200`);
+      const orders = await sbGet('orders', `?status=eq.${status}${dateF}${csFilter}${productFilter}${tenantFilter()}&select=id,customer_name,customer_wa,customer_address,customer_city,created_at,fu_count,last_fu_at,products(name,followup_templates),cs_team(name)&order=created_at.desc&limit=200`);
 
       if (!orders.length) {
         body.innerHTML = `<div style="padding:24px;text-align:center;color:var(--gray-400);">Tidak ada order dengan status ini</div>`;

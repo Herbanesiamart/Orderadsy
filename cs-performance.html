@@ -195,11 +195,12 @@
     try {
       const rpcParams = {};
       if (_from && _to) { rpcParams.p_from = _from.toISOString(); rpcParams.p_to = _to.toISOString(); }
+      if (getTenantId()) rpcParams.p_tenant_id = getTenantId();
 
       const [perfRows, products, csTeam] = await Promise.all([
         sbRpc('get_cs_performance', rpcParams),
-        sbGet('products', '?select=id,name,image_url&status=eq.active&order=name.asc'),
-        sbGet('cs_team', '?select=id,name&order=name.asc'),
+        sbGet('products', `?select=id,name,image_url&status=eq.active&order=name.asc${tenantFilter()}`),
+        sbGet('cs_team', `?select=id,name&order=name.asc${tenantFilter()}`),
       ]);
 
       if (!perfRows.length) {
@@ -374,7 +375,7 @@
       const statusQ = SUB_LIST.map(s => s.key).join(',');
 
       const orders = await sbGet('orders',
-        `?product_id=eq.${productId}${csQ}&status=in.(${statusQ})${dateQ}&select=customer_name,customer_wa,status&order=created_at.desc`
+        `?product_id=eq.${productId}${csQ}&status=in.(${statusQ})${dateQ}${tenantFilter()}&select=customer_name,customer_wa,status&order=created_at.desc`
       );
       _modalOrders = orders;
     } catch(e) {

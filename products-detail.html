@@ -498,7 +498,7 @@
 
   async function loadAssignCS() {
     [allCS] = await Promise.all([
-      sbGet('cs_team', '?is_active=eq.true&order=name.asc'),
+      sbGet('cs_team', `?is_active=eq.true&order=name.asc${tenantFilter()}`),
     ]);
     const assigned = await sbGet('product_cs', `?product_id=eq.${productId}&select=cs_id`).catch(() => []);
     selectedCSIds = new Set(assigned.map(a => a.cs_id));

@@ -99,7 +99,7 @@
     try {
       const prodsQ = csProductIds.length
         ? `?id=in.(${csProductIds.join(',')})&select=id,name&order=name.asc`
-        : `?select=id,name&order=name.asc`;
+        : `?select=id,name&order=name.asc${tenantFilter()}`;
       const prods = await sbGet('products', prodsQ);
       const sel = document.getElementById('filterProduct');
       prods.forEach(p => {
@@ -126,7 +126,7 @@
         productFilter = `&product_id=in.(${csProductIds.join(',')})`;
       }
 
-      const q = `?order=last_activity_at.desc${productFilter}`;
+      const q = `?order=last_activity_at.desc${productFilter}${tenantFilter()}`;
       abData = await sbGetAll('abandoned_carts', q);
       renderList();
     } catch(e) {

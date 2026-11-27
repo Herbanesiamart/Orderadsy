@@ -176,7 +176,7 @@
 
     // Load products untuk filter
     try {
-      let q = '?select=id,name&order=name.asc';
+      let q = `?select=id,name&order=name.asc${tenantFilter()}`;
       if (getCSId()) {
         const assigned = await sbGet('product_cs', `?cs_id=eq.${getCSId()}&select=product_id`);
         const ids = assigned.map(a => a.product_id).join(',');
@@ -200,7 +200,7 @@
       csFilterEl.style.display = 'none';
     } else {
       try {
-        const csList = await sbGet('cs_team', '?select=id,name&order=name.asc');
+        const csList = await sbGet('cs_team', `?select=id,name&order=name.asc${tenantFilter()}`);
         csList.forEach(cs => {
           const opt = document.createElement('option');
           opt.value = cs.id;
@@ -230,12 +230,13 @@
     const csIdFilter = getCSId() || document.getElementById('filterCS').value;
 
     const f = [];
-    if (status)      f.push(`status=eq.${status}`);
-    if (productId)   f.push(`product_id=eq.${productId}`);
-    if (csIdFilter)  f.push(`cs_id=eq.${csIdFilter}`);
-    if (search)      f.push(`customer_name=ilike.*${encodeURIComponent(search)}*`);
-    if (_dateFrom)   f.push(`created_at=gte.${_dateFrom.toISOString()}`);
-    if (_dateTo)     f.push(`created_at=lte.${_dateTo.toISOString()}`);
+    if (status)        f.push(`status=eq.${status}`);
+    if (productId)     f.push(`product_id=eq.${productId}`);
+    if (csIdFilter)    f.push(`cs_id=eq.${csIdFilter}`);
+    if (search)        f.push(`customer_name=ilike.*${encodeURIComponent(search)}*`);
+    if (_dateFrom)     f.push(`created_at=gte.${_dateFrom.toISOString()}`);
+    if (_dateTo)       f.push(`created_at=lte.${_dateTo.toISOString()}`);
+    if (getTenantId()) f.push(`tenant_id=eq.${getTenantId()}`);
 
     const filterStr = f.length ? f.join('&') + '&' : '';
     const dataQ  = `?${filterStr}order=created_at.desc&limit=${PAGE_SIZE}&offset=${offset}&select=id,customer_name,customer_wa,customer_email,customer_address,customer_city,customer_note,customer_keluhan,status,created_at,fu_count,last_fu_at,closing_qty,closing_value,is_duplicate,product_id,cs_id,products(name,followup_welcome),cs_team(name,wa_number)`;

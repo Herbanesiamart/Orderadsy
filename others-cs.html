@@ -99,7 +99,7 @@
 
   async function loadCS() {
     try {
-      csList = await sbGet('cs_team', '?order=created_at.asc');
+      csList = await sbGet('cs_team', `?order=created_at.asc${tenantFilter()}`);
       renderCS();
     } catch(e) {
       document.getElementById('csGrid').innerHTML = `<div style="color:var(--red);">Gagal load: ${e.message}</div>`;
@@ -188,7 +188,7 @@
     if (!password) { showToast('Password wajib diisi', 'error'); return; }
 
     const waFormatted = normalizeWA(wa);
-    const payload = { name, wa_number: waFormatted, email, password, is_active: csActive, botwa_form_token: botwaToken };
+    const payload = { name, wa_number: waFormatted, email, password, is_active: csActive, botwa_form_token: botwaToken, tenant_id: getTenantId() };
 
     try {
       if (editingId) {

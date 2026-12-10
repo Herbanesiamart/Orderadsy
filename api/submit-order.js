@@ -87,7 +87,7 @@ module.exports = async function handler(req, res) {
   try {
     // ── 1. Get product + checkout page (parallel) — before blocked check so we have tenant_id
     const [products, checkoutPages] = await Promise.all([
-      sbGet('products', `?id=eq.${product_id}&select=id,name,slug,price,pixel_id,access_token,tiktok_pixel_id,tiktok_access_token,gtm_id,followup_welcome,followup_redirect,tenant_id&limit=1`),
+      sbGet('products', `?id=eq.${product_id}&select=id,name,slug,price,pixel_id,access_token,tiktok_pixel_id,tiktok_access_token,gtm_id,google_ads,followup_welcome,followup_redirect,tenant_id&limit=1`),
       sbGet('checkout_pages', `?id=eq.${checkout_page_id}&select=id,pixel_event&limit=1`),
     ]);
     const product     = products[0];
@@ -311,6 +311,7 @@ https://wa.me/${customer_wa}?text=${encodeURIComponent(waMessage)}`;
       order_id:      orderId,
       redirect_url:  redirectUrl,
       gtm_id:        product.gtm_id   || null,
+      google_ads:    !!product.google_ads,
       tiktok_pixel_id: product.tiktok_pixel_id || null,
       pixel_id:      product.pixel_id || null,
       pixel_event:   checkoutPage?.pixel_event || 'Lead',

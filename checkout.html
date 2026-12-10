@@ -520,16 +520,6 @@
       _orderSubmitted = true;
       deleteAbandoned();
 
-      // GTM dataLayer (harus client-side)
-      if (data.gtm_id && window.dataLayer) {
-        window.dataLayer.push({
-          event:          'purchase',
-          value:          data.product_price,
-          currency:       'IDR',
-          transaction_id: data.order_id || Date.now().toString(),
-        });
-      }
-
       // Meta browser pixel (harus client-side)
       if (window.fbq && data.pixel_id) {
         fbq('track', data.pixel_event || 'Lead',
@@ -545,16 +535,28 @@
         }, { event_id: ttEventId });
       }
 
-      // Redirect ke WA CS
-      if (data.redirect_url) {
+      // Redirect: Google Ads → thanks.html dulu, lainnya langsung WA
+      let finalUrl = data.redirect_url;
+      if (data.google_ads && data.gtm_id && data.redirect_url) {
+        const params = new URLSearchParams({
+          wa: data.redirect_url,
+          gtm: data.gtm_id,
+          value: data.product_price || 0,
+          currency: 'IDR',
+          order_id: data.order_id || '',
+        });
+        finalUrl = 'thanks.html?' + params.toString();
+      }
+
+      if (finalUrl) {
         try {
           if (window.top !== window.self) {
-            window.top.location.href = data.redirect_url;
+            window.top.location.href = finalUrl;
           } else {
-            window.location.href = data.redirect_url;
+            window.location.href = finalUrl;
           }
         } catch(e) {
-          window.open(data.redirect_url, '_blank');
+          window.open(finalUrl, '_blank');
         }
       }
 

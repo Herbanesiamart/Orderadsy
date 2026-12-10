@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Terima Kasih — Pesanan Berhasil</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family:'Inter',sans-serif;
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:#f0fdf4;
+    padding:24px;
+  }
+  .card {
+    background:#fff;
+    border-radius:16px;
+    box-shadow:0 4px 24px rgba(0,0,0,.08);
+    padding:40px 32px;
+    text-align:center;
+    max-width:420px;
+    width:100%;
+  }
+  .icon {
+    width:72px; height:72px;
+    background:#dcfce7;
+    border-radius:50%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    margin:0 auto 20px;
+  }
+  .icon svg { width:36px; height:36px; color:#16a34a; }
+  h1 { font-size:22px; font-weight:700; color:#111; margin-bottom:8px; }
+  p { font-size:14px; color:#666; line-height:1.6; margin-bottom:24px; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="icon">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 6 9 17l-5-5"/>
+    </svg>
+  </div>
+  <h1>Pesanan Berhasil!</h1>
+  <p>Menghubungkan ke WhatsApp CS...</p>
+</div>
+
+<script>
+  // Parse params
+  const params = new URLSearchParams(window.location.search);
+  const waUrl    = params.get('wa') || '';
+  const gtmId    = params.get('gtm') || '';
+  const value    = parseFloat(params.get('value')) || 0;
+  const currency = params.get('currency') || 'IDR';
+  const orderId  = params.get('order_id') || '';
+
+  // Load GTM
+  if (gtmId) {
+    window.dataLayer = window.dataLayer || [];
+    (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;
+    j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;
+    f.parentNode.insertBefore(j,f);
+    })(window,document,'script','dataLayer',gtmId);
+
+    // Push purchase event ke dataLayer
+    window.dataLayer.push({
+      event:          'purchase',
+      value:          value,
+      currency:       currency,
+      transaction_id: orderId,
+    });
+  }
+
+  // Langsung redirect ke WA — kasih 500ms biar GTM sempat fire
+  if (waUrl) {
+    setTimeout(() => { window.location.href = waUrl; }, 500);
+  }
+</script>
+</body>
+</html>

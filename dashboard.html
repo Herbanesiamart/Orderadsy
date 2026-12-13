@@ -232,7 +232,7 @@
 
     try {
       // 1 fetch untuk semua KPI + chart data
-      const params = [`select=status,created_at,is_duplicate,closing_value`];
+      const params = [`select=status,created_at,is_duplicate,closing_value`, `order=created_at`];
       if (from && to) {
         params.push(`created_at=gte.${from.toISOString()}`);
         params.push(`created_at=lte.${to.toISOString()}`);

@@ -288,7 +288,7 @@ https://wa.me/${customer_wa}?text=${encodeURIComponent(waMessage)}`;
       }).catch(() => {});
     }
 
-    // TikTok Events API — PlaceAnOrder = Lead (Purchase dikirim saat CS closing di orders.html)
+    // TikTok Events API — Purchase (saat order masuk)
     if (product.tiktok_pixel_id && product.tiktok_access_token) {
       const ttBaseId = tiktok_event_id || ('tt_' + (event_id || orderId));
       fetch(`${API_BASE}/send-tiktok-event`, {
@@ -296,7 +296,7 @@ https://wa.me/${customer_wa}?text=${encodeURIComponent(waMessage)}`;
         body: JSON.stringify({
           pixel_code:   product.tiktok_pixel_id,
           access_token: product.tiktok_access_token,
-          event_name:   'PlaceAnOrder',
+          event_name:   'Purchase',
           event_id:     ttBaseId,
           user_data:    { ph: customer_wa, em: customer_email || null },
           custom_data:  { product_id, product_name: product.name, value: product.price || 0, currency: 'IDR', order_id: orderId },

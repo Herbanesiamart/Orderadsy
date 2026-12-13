@@ -529,7 +529,7 @@
 
       // TikTok browser pixel (harus client-side)
       if (window.ttq && data.tiktok_pixel_id) {
-        ttq.track('PlaceAnOrder', {
+        ttq.track('Purchase', {
           value: data.product_price, currency: 'IDR',
           contents: [{ content_id: String(data.product_id), content_name: data.product_name, quantity: 1, price: data.product_price }],
         }, { event_id: ttEventId });

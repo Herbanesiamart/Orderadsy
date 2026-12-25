@@ -239,7 +239,7 @@
     if (getTenantId()) f.push(`tenant_id=eq.${getTenantId()}`);
 
     const filterStr = f.length ? f.join('&') + '&' : '';
-    const dataQ  = `?${filterStr}order=created_at.desc&limit=${PAGE_SIZE}&offset=${offset}&select=id,customer_name,customer_wa,customer_email,customer_address,customer_city,customer_note,customer_keluhan,status,created_at,fu_count,last_fu_at,closing_qty,closing_value,is_duplicate,product_id,cs_id,products(name,followup_welcome),cs_team(name,wa_number)`;
+    const dataQ  = `?${filterStr}order=created_at.desc&limit=${PAGE_SIZE}&offset=${offset}&select=id,customer_name,customer_wa,customer_email,customer_address,customer_city,customer_note,customer_keluhan,status,created_at,fu_count,last_fu_at,closing_qty,closing_value,is_duplicate,selected_package,payment_status,transfer_proof_url,product_id,cs_id,products(name,followup_welcome),cs_team(name,wa_number)`;
 
     try {
       // Hanya tampilkan "Loading..." kalau tabel masih kosong (pertama kali load)
@@ -553,11 +553,39 @@
             <div style="font-size:15px;font-weight:700;color:var(--green);">Rp ${Number(o.closing_value || 0).toLocaleString('id-ID')}</div>
           </div>
         </div>` : ''}
+        ${o.selected_package ? `<div style="background:var(--primary-light,#EFF6FF);border:1px solid #BFDBFE;border-radius:var(--radius-sm);padding:10px 14px;">
+          <div style="font-size:11px;font-weight:600;color:var(--gray-400);text-transform:uppercase;margin-bottom:4px;">Paket Dipilih</div>
+          <div style="font-size:14px;font-weight:700;">${o.selected_package.label || '-'} — <span style="color:var(--primary);">Rp ${Number(o.selected_package.price || 0).toLocaleString('id-ID')}</span></div>
+        </div>` : ''}
+        ${o.payment_status ? `<div style="background:${o.payment_status==='confirmed'?'var(--green-light,#F0FDF4)':o.payment_status==='uploaded'?'#FFF7ED':'var(--gray-50)'};border:1px solid ${o.payment_status==='confirmed'?'#86EFAC':o.payment_status==='uploaded'?'#FED7AA':'var(--gray-200)'};border-radius:var(--radius-sm);padding:10px 14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:${o.transfer_proof_url?'8':'0'}px;">
+            <div>
+              <div style="font-size:11px;font-weight:600;color:var(--gray-400);text-transform:uppercase;margin-bottom:2px;">Status Pembayaran</div>
+              <div style="font-size:14px;font-weight:700;color:${o.payment_status==='confirmed'?'var(--green)':o.payment_status==='uploaded'?'#F97316':'var(--gray-500)'};">${o.payment_status==='confirmed'?'Dikonfirmasi':o.payment_status==='uploaded'?'Bukti Diupload':'Menunggu Transfer'}</div>
+            </div>
+            ${o.payment_status==='uploaded'?`<button class="btn btn-sm" style="background:var(--green);color:#fff;border:none;font-size:12px;padding:6px 12px;border-radius:6px;cursor:pointer;" onclick="confirmPayment('${o.id}')">Konfirmasi</button>`:''}
+          </div>
+          ${o.transfer_proof_url?`<a href="${o.transfer_proof_url}" target="_blank"><img src="${o.transfer_proof_url}" style="max-width:100%;max-height:200px;border-radius:8px;cursor:pointer;" alt="Bukti Transfer"></a>`:''}
+        </div>` : ''}
       </div>`;
     document.getElementById('detailModal').classList.remove('hidden');
   }
 
   function closeModal() { document.getElementById('detailModal').classList.add('hidden'); }
+
+  async function confirmPayment(id) {
+    if (!confirm('Konfirmasi pembayaran order ini?')) return;
+    try {
+      await sbPatch('orders', `?id=eq.${id}`, { payment_status: 'confirmed' });
+      const o = allOrders.find(o => o.id === id);
+      if (o) o.payment_status = 'confirmed';
+      showToast('Pembayaran dikonfirmasi', 'success');
+      closeModal();
+      openDetail(id); // re-render modal
+    } catch(e) {
+      showToast('Gagal konfirmasi: ' + e.message, 'error');
+    }
+  }
 
   function openWA() {
     if (!currentOrder) return;

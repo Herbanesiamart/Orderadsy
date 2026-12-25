@@ -62,6 +62,7 @@
     <button class="detail-tab" onclick="showTab('followup',this)">💬 Follow-up Text</button>
     <button class="detail-tab" onclick="showTab('assignation',this)">👥 Assignation CS</button>
     <button class="detail-tab" onclick="showTab('harga',this)">💰 Harga</button>
+    <button class="detail-tab" onclick="showTab('transfer',this)">💳 Transfer</button>
     <button class="detail-tab" onclick="showTab('pixel',this)">📡 Pixel, CAPI & GTM</button>
   </div>
 
@@ -237,16 +238,64 @@
       <div style="font-size:13px;font-weight:600;color:var(--gray-600);margin-bottom:12px;">➕ Tambah Paket</div>
       <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;">
         <div class="form-group" style="margin-bottom:0;flex:1;min-width:120px;">
+          <label class="form-label">Label</label>
+          <input type="text" class="form-control" id="tierLabelInput" placeholder="cth: Paket A">
+        </div>
+        <div class="form-group" style="margin-bottom:0;flex:1;min-width:100px;">
           <label class="form-label">Qty (pcs) <span class="req">*</span></label>
           <input type="number" class="form-control" id="tierQtyInput" min="1" placeholder="cth: 3" style="text-align:center;" oninput="updateTierPreview()">
         </div>
-        <div class="form-group" style="margin-bottom:0;flex:2;min-width:180px;">
+        <div class="form-group" style="margin-bottom:0;flex:2;min-width:160px;">
           <label class="form-label">Harga Total (Rp) <span class="req">*</span></label>
           <input type="number" class="form-control" id="tierPriceInput" min="0" placeholder="cth: 900000" oninput="updateTierPreview()">
         </div>
         <button class="btn btn-primary" style="white-space:nowrap;" onclick="addPriceTier()">+ Tambah</button>
       </div>
       <div id="tierPreview" style="margin-top:10px;font-size:13px;color:var(--primary);font-weight:500;display:none;"></div>
+    </div>
+  </div>
+
+  <!-- Tab: Transfer (Digital Product) -->
+  <div id="tab-transfer" style="display:none;">
+    <div class="card card-body" style="margin-bottom:16px;">
+      <div class="section-title mb-16">💳 Tipe Produk</div>
+      <div class="form-group" style="margin-bottom:12px;">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;font-weight:500;">
+          <input type="checkbox" id="editIsDigital" style="width:18px;height:18px;accent-color:var(--primary);cursor:pointer;" onchange="toggleProductType()">
+          Produk Digital (Transfer)
+        </label>
+        <div class="form-hint">Centang jika produk ini dibayar via transfer bank. Setelah checkout, customer akan diarahkan ke halaman transfer (bukan WhatsApp).</div>
+      </div>
+    </div>
+
+    <div class="card card-body" id="bankAccountsSection">
+      <div class="section-title mb-4">🏦 Rekening Bank</div>
+      <div class="form-hint mb-16">Daftar rekening yang ditampilkan ke customer setelah order. Customer akan memilih salah satu untuk transfer.</div>
+
+      <!-- Existing banks -->
+      <div id="bankAccountsList"></div>
+
+      <hr class="divider">
+
+      <!-- Add bank form -->
+      <div style="font-size:13px;font-weight:600;color:var(--gray-600);margin-bottom:12px;">➕ Tambah Rekening</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <div class="form-group" style="margin-bottom:0;flex:1;min-width:120px;">
+          <label class="form-label">Nama Bank <span class="req">*</span></label>
+          <input type="text" class="form-control" id="bankNameInput" placeholder="cth: BCA">
+        </div>
+        <div class="form-group" style="margin-bottom:0;flex:1;min-width:160px;">
+          <label class="form-label">No. Rekening <span class="req">*</span></label>
+          <input type="text" class="form-control" id="bankNumberInput" placeholder="cth: 1234567890">
+        </div>
+        <div class="form-group" style="margin-bottom:0;flex:1;min-width:140px;">
+          <label class="form-label">Atas Nama <span class="req">*</span></label>
+          <input type="text" class="form-control" id="bankHolderInput" placeholder="cth: PT Adsy">
+        </div>
+      </div>
+      <div style="margin-top:12px;">
+        <button class="btn btn-primary" onclick="addBankAccount()">+ Tambah Rekening</button>
+      </div>
     </div>
   </div>
 
@@ -431,6 +480,7 @@
       document.getElementById('editGtmId').value = product.gtm_id || '';
       document.getElementById('editTikTokPixelId').value = product.tiktok_pixel_id || '';
       document.getElementById('editTikTokAccessToken').value = product.tiktok_access_token || '';
+      document.getElementById('editIsDigital').checked = product.product_type === 'digital';
       loadStats();
       loadCheckoutPages();
       loadAssignCS();
@@ -573,6 +623,7 @@
       <table style="width:100%;border-collapse:collapse;">
         <thead>
           <tr>
+            <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--gray-400);text-transform:uppercase;border-bottom:1px solid var(--gray-200);">LABEL</th>
             <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--gray-400);text-transform:uppercase;border-bottom:1px solid var(--gray-200);">QTY</th>
             <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--gray-400);text-transform:uppercase;border-bottom:1px solid var(--gray-200);">HARGA TOTAL</th>
             <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--gray-400);text-transform:uppercase;border-bottom:1px solid var(--gray-200);">PER PCS</th>
@@ -582,6 +633,7 @@
         <tbody>
           ${tiers.map((t, i) => `
             <tr style="border-bottom:1px solid var(--gray-100);">
+              <td style="padding:12px;font-size:13px;font-weight:600;color:var(--gray-600);">${t.label || '-'}</td>
               <td style="padding:12px;font-size:15px;font-weight:700;">${t.qty} pcs</td>
               <td style="padding:12px;font-size:15px;font-weight:700;color:var(--primary);">Rp ${Number(t.total).toLocaleString('id-ID')}</td>
               <td style="padding:12px;font-size:12px;color:var(--gray-400);">Rp ${Math.round(t.total / t.qty).toLocaleString('id-ID')}/pcs</td>
@@ -607,18 +659,20 @@
   }
 
   async function addPriceTier() {
+    const label = (document.getElementById('tierLabelInput')?.value || '').trim();
     const qty   = parseInt(document.getElementById('tierQtyInput').value);
     const total = parseInt(document.getElementById('tierPriceInput').value);
     if (!qty   || qty <= 0)   { showToast('Isi qty terlebih dahulu', 'error'); return; }
     if (!total || total <= 0) { showToast('Isi harga total terlebih dahulu', 'error'); return; }
 
     const tiers = [...(product.price_tiers || [])];
-    if (tiers.find(t => t.qty === qty)) { showToast(`Paket ${qty} pcs sudah ada`, 'error'); return; }
-
-    tiers.push({ qty, total });
+    const tier = { qty, total };
+    if (label) tier.label = label;
+    tiers.push(tier);
     tiers.sort((a, b) => a.qty - b.qty);
     await savePriceTiersDB(tiers);
 
+    if (document.getElementById('tierLabelInput')) document.getElementById('tierLabelInput').value = '';
     document.getElementById('tierQtyInput').value = '';
     document.getElementById('tierPriceInput').value = '';
     document.getElementById('tierPreview').style.display = 'none';
@@ -642,15 +696,93 @@
     }
   }
 
+  // ── Product Type (Digital) ──
+  async function toggleProductType() {
+    const isDigital = document.getElementById('editIsDigital').checked;
+    try {
+      await sbPatch('products', `?id=eq.${productId}`, { product_type: isDigital ? 'digital' : 'fisik' });
+      product.product_type = isDigital ? 'digital' : 'fisik';
+      showToast(isDigital ? 'Produk diset sebagai Digital (Transfer)' : 'Produk diset sebagai Fisik (WA)', 'success');
+    } catch(e) { showToast('Gagal simpan: ' + e.message, 'error'); }
+  }
+
+  // ── Bank Accounts ──
+  function renderBankAccountsUI() {
+    const banks = Array.isArray(product?.bank_accounts) ? product.bank_accounts : [];
+    const container = document.getElementById('bankAccountsList');
+    if (!container) return;
+    if (!banks.length) {
+      container.innerHTML = `<div style="color:var(--gray-400);font-size:13px;text-align:center;padding:20px 0;border:2px dashed var(--gray-200);border-radius:var(--radius);">Belum ada rekening. Tambahkan di bawah.</div>`;
+      return;
+    }
+    container.innerHTML = `
+      <table style="width:100%;border-collapse:collapse;">
+        <thead>
+          <tr>
+            <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--gray-400);text-transform:uppercase;border-bottom:1px solid var(--gray-200);">BANK</th>
+            <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--gray-400);text-transform:uppercase;border-bottom:1px solid var(--gray-200);">NO. REKENING</th>
+            <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--gray-400);text-transform:uppercase;border-bottom:1px solid var(--gray-200);">ATAS NAMA</th>
+            <th style="border-bottom:1px solid var(--gray-200);"></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${banks.map((b, i) => `
+            <tr style="border-bottom:1px solid var(--gray-100);">
+              <td style="padding:12px;font-size:14px;font-weight:700;">${b.bank || '-'}</td>
+              <td style="padding:12px;font-size:14px;font-weight:600;color:var(--primary);">${b.account_number || '-'}</td>
+              <td style="padding:12px;font-size:13px;color:var(--gray-500);">a.n. ${b.account_name || '-'}</td>
+              <td style="padding:12px;">
+                <button onclick="removeBankAccount(${i})" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:13px;padding:0;">🗑 Hapus</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>`;
+  }
+
+  async function addBankAccount() {
+    const bank    = document.getElementById('bankNameInput').value.trim();
+    const number  = document.getElementById('bankNumberInput').value.trim();
+    const holder  = document.getElementById('bankHolderInput').value.trim();
+    if (!bank)   { showToast('Isi nama bank', 'error'); return; }
+    if (!number) { showToast('Isi nomor rekening', 'error'); return; }
+    if (!holder) { showToast('Isi nama pemilik rekening', 'error'); return; }
+
+    const banks = [...(product.bank_accounts || [])];
+    banks.push({ bank, account_number: number, account_name: holder });
+    await saveBankAccountsDB(banks);
+
+    document.getElementById('bankNameInput').value = '';
+    document.getElementById('bankNumberInput').value = '';
+    document.getElementById('bankHolderInput').value = '';
+  }
+
+  async function removeBankAccount(index) {
+    if (!confirm('Hapus rekening ini?')) return;
+    const banks = [...(product.bank_accounts || [])];
+    banks.splice(index, 1);
+    await saveBankAccountsDB(banks);
+  }
+
+  async function saveBankAccountsDB(banks) {
+    try {
+      await sbPatch('products', `?id=eq.${productId}`, { bank_accounts: banks });
+      product.bank_accounts = banks;
+      renderBankAccountsUI();
+      showToast('Rekening bank disimpan', 'success');
+    } catch(e) { showToast('Gagal simpan: ' + e.message, 'error'); }
+  }
+
   // ── Tab switching ──
   function showTab(tab, el) {
-    ['stats','followup','assignation','harga','pixel'].forEach(t => {
+    ['stats','followup','assignation','harga','transfer','pixel'].forEach(t => {
       document.getElementById('tab-'+t).style.display = t === tab ? '' : 'none';
     });
     document.querySelectorAll('.detail-tab').forEach(b => b.classList.remove('active'));
     el.classList.add('active');
     if (tab === 'assignation') loadAssignCS();
     if (tab === 'harga') renderPriceTiersUI();
+    if (tab === 'transfer') renderBankAccountsUI();
   }
 
   function setFollowupTab(tab, el) {

@@ -102,6 +102,36 @@
     padding: 12px 20px 24px;
   }
 
+  /* Package picker */
+  .pkg-section { padding: 20px 20px 0; }
+  .pkg-label {
+    font-size: 14px; font-weight: 700; color: #111827; margin-bottom: 12px;
+  }
+  .pkg-list { display: flex; flex-direction: column; gap: 8px; }
+  .pkg-card {
+    border: 2px solid #E5E7EB; border-radius: 10px; padding: 14px 16px;
+    cursor: pointer; transition: all 0.15s; display: flex;
+    align-items: center; justify-content: space-between;
+    background: #fff;
+  }
+  .pkg-card:hover { border-color: #F59E0B; }
+  .pkg-card.selected { border-color: #F59E0B; background: #FFFBEB; }
+  .pkg-card .pkg-name { font-size: 14px; font-weight: 600; color: #1F2937; }
+  .pkg-card .pkg-price { font-size: 15px; font-weight: 800; color: #F59E0B; }
+  .pkg-card .pkg-radio {
+    width: 20px; height: 20px; border-radius: 50%; border: 2px solid #D1D5DB;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    margin-right: 12px; transition: all 0.15s;
+  }
+  .pkg-card.selected .pkg-radio {
+    border-color: #F59E0B; background: #F59E0B;
+  }
+  .pkg-card.selected .pkg-radio::after {
+    content: ''; width: 8px; height: 8px; border-radius: 50%; background: #fff;
+  }
+  .pkg-left { display: flex; align-items: center; gap: 0; }
+  .pkg-error { font-size: 11px; color: #EF4444; margin-top: 6px; display: none; }
+
   /* Loading */
   .loading-overlay {
     position: fixed; inset: 0;
@@ -135,6 +165,13 @@
     <div class="trust-item">🔒 Transaksi Aman</div>
     <div class="trust-item">👍 Jaminan Kepuasan</div>
     <div class="trust-item">✅ Garansi Original</div>
+  </div>
+
+  <!-- Package picker (digital products) -->
+  <div class="pkg-section" id="pkgSection" style="display:none;">
+    <div class="pkg-label">Pilih Paket:</div>
+    <div class="pkg-list" id="pkgList"></div>
+    <div class="pkg-error" id="pkgError">Pilih paket terlebih dahulu</div>
   </div>
 
   <!-- Form -->
@@ -270,13 +307,14 @@
   let assignedCS = [];
   let rotatorIndex = 0;
   let fields = [];
+  let selectedPackage = null; // { label, price }
 
   async function init() {
     if (!slug) { showError(); return; }
 
     try {
       // Step 1: load product dulu (butuh product.id untuk query berikutnya)
-      const products = await sbGet('products', `?slug=eq.${slug}&status=eq.active&limit=1&select=id,name,slug,price,pixel_id,access_token,gtm_id,tiktok_pixel_id,tiktok_access_token,followup_welcome,followup_redirect,followup_templates,status,tenant_id`);
+      const products = await sbGet('products', `?slug=eq.${slug}&status=eq.active&limit=1&select=id,name,slug,price,pixel_id,access_token,gtm_id,tiktok_pixel_id,tiktok_access_token,followup_welcome,followup_redirect,followup_templates,status,tenant_id,product_type,price_tiers,bank_accounts`);
       if (!products.length) { showError(); return; }
       product = products[0];
 
@@ -316,6 +354,24 @@
 
   function renderPage() {
     document.getElementById('loadingOverlay').style.display = 'none';
+
+    // Package picker — show if product is digital and has price_tiers
+    const isDigital = product.product_type === 'digital';
+    const tiers = Array.isArray(product.price_tiers) ? product.price_tiers : [];
+    if (isDigital && tiers.length > 0) {
+      document.getElementById('pkgSection').style.display = '';
+      document.getElementById('pkgList').innerHTML = tiers.map((t, i) => {
+        const label = t.label || ('Paket ' + (i + 1));
+        const price = t.total || t.price || 0;
+        return `<div class="pkg-card" id="pkg-${i}" onclick="selectPackage(${i})">
+          <div class="pkg-left">
+            <div class="pkg-radio"></div>
+            <div class="pkg-name">${label}</div>
+          </div>
+          <div class="pkg-price">Rp ${price.toLocaleString('id-ID')}</div>
+        </div>`;
+      }).join('');
+    }
 
     // Fields
     fields = checkoutPage.fields_config || [];
@@ -448,6 +504,15 @@
     return /^(08|628|62)/.test(digits);
   }
 
+  function selectPackage(idx) {
+    const tiers = product.price_tiers || [];
+    const t = tiers[idx];
+    if (!t) return;
+    selectedPackage = { label: t.label || ('Paket ' + (idx + 1)), price: t.total || t.price || 0 };
+    document.querySelectorAll('.pkg-card').forEach((el, i) => el.classList.toggle('selected', i === idx));
+    document.getElementById('pkgError').style.display = 'none';
+  }
+
   function validateForm() {
     let valid = true;
     const enabledFields = fields.filter(f => f.enabled);
@@ -479,6 +544,15 @@
   }
 
   async function submitOrder() {
+    // Validate package selection for digital products
+    const isDigital = product.product_type === 'digital';
+    const tiers = Array.isArray(product.price_tiers) ? product.price_tiers : [];
+    if (isDigital && tiers.length > 0 && !selectedPackage) {
+      document.getElementById('pkgError').style.display = 'block';
+      document.getElementById('pkgSection').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+
     if (!validateForm()) return;
 
     const btn = document.getElementById('btnSubmit');
@@ -502,6 +576,7 @@
           customer_city:    getFieldVal('kota')    || null,
           customer_note:    getFieldVal('catatan') || null,
           customer_keluhan: getFieldVal('keluhan') || null,
+          selected_package: selectedPackage || null,
           event_id:         eventId,
           tiktok_event_id:  ttEventId,
           event_source_url: window.location.href,
@@ -535,9 +610,15 @@
         }, { event_id: ttEventId });
       }
 
-      // Redirect: Google Ads → thanks.html dulu, lainnya langsung WA
+      // Redirect logic
       let finalUrl = data.redirect_url;
-      if (data.google_ads && data.gtm_id && data.redirect_url) {
+
+      // Digital product → transfer page (rekening + upload bukti TF)
+      if (data.is_digital) {
+        finalUrl = 'transfer.html?order_id=' + (data.order_id || '');
+      }
+      // Google Ads → thanks.html dulu (tracking conversion)
+      else if (data.google_ads && data.gtm_id && data.redirect_url) {
         const params = new URLSearchParams({
           wa: data.redirect_url,
           gtm: data.gtm_id,

@@ -95,19 +95,16 @@ module.exports = async function handler(req, res) {
     const checkoutPage = checkoutPages[0];
     if (!product) return res.status(404).json({ error: 'Produk tidak ditemukan' });
 
-    // ── 2. Cek blokir WA (pakai tenant_id dari product) ──────────────
+    // ── 2+3. Cek blokir + CS + rotator (ALL parallel) ──────────────
     const blockedTenantQ = product.tenant_id ? `&tenant_id=eq.${product.tenant_id}` : '';
-    const blocked = await sbGet('blocked_wa',
-      `?wa_number=eq.${encodeURIComponent(customer_wa)}${blockedTenantQ}&select=id&limit=1`);
-    if (blocked?.length > 0) {
-      return res.status(200).json({ ok: true, blocked: true });
-    }
-
-    // ── 3. Get assigned CS + rotator (parallel) ───────────────────────
-    const [assignedRows, rotatorRows] = await Promise.all([
+    const [blocked, assignedRows, rotatorRows] = await Promise.all([
+      sbGet('blocked_wa', `?wa_number=eq.${encodeURIComponent(customer_wa)}${blockedTenantQ}&select=id&limit=1`),
       sbGet('product_cs', `?product_id=eq.${product_id}&select=cs_team(id,name,wa_number,email,botwa_form_token)`),
       sbGet('cs_rotator', `?product_id=eq.${product_id}&select=last_cs_index&limit=1`),
     ]);
+    if (blocked?.length > 0) {
+      return res.status(200).json({ ok: true, blocked: true });
+    }
     const assignedCS   = assignedRows.map(r => r.cs_team).filter(Boolean);
     const rotatorIndex = rotatorRows[0]?.last_cs_index ?? 0;
     let cs = assignedCS.length > 0 ? assignedCS[rotatorIndex % assignedCS.length] : null;
@@ -179,17 +176,38 @@ module.exports = async function handler(req, res) {
       ? `https://wa.me/${normalizeWA(cs.wa_number)}?text=${encodeURIComponent(redirectMsg)}`
       : null;
 
-    // ── 7. Background tasks ───────────────────────────────────────────
+    // ── 7. Response DULU — customer tidak perlu nunggu notif ─────────
+    res.status(200).json({
+      ok:            true,
+      order_id:      orderId,
+      redirect_url:  redirectUrl,
+      gtm_id:        product.gtm_id   || null,
+      google_ads:    !!product.google_ads,
+      tiktok_pixel_id: product.tiktok_pixel_id || null,
+      pixel_id:      product.pixel_id || null,
+      pixel_event:   checkoutPage?.pixel_event || 'Lead',
+      product_id:    product.id,
+      product_name:  product.name,
+      product_price: selected_package?.price || product.price || 0,
+      is_duplicate:  isDuplicate,
+      is_digital:    isDigital,
+    });
 
-    // Update rotator (fire & forget — tidak kritis)
+    // ── 8. Background tasks (SETELAH response) ──────────────────────
+    // Customer sudah dapat response, semua di bawah ini fire & forget
+
+    // Update rotator
     if (assignedCS.length > 1) {
       sbPatch('cs_rotator', `?product_id=eq.${product_id}`,
         { last_cs_index: (rotatorIndex + 1) % assignedCS.length }
       ).catch(() => {});
     }
 
-    // WA notif ke CS via Fonnte — skip kalau CS ini pakai BotWA (biar bot yang handle)
+    // WA notif + BotWA + Email + CAPI + TikTok — semua parallel
+    const bgTasks = [];
     const hasBotwa = !!(cs?.botwa_form_token);
+
+    // WA notif ke CS via Fonnte
     if (cs?.wa_number && FONNTE_TOKEN && !hasBotwa) {
       const waMessage = fillTemplate(
         product.followup_welcome ||
@@ -209,45 +227,44 @@ Halo ${cs.name || 'CS'}, ada order baru untuk kamu handle.
 Balas customer:
 https://wa.me/${customer_wa}?text=${encodeURIComponent(waMessage)}`;
 
-      try {
-        const r = await fetch('https://api.fonnte.com/send', {
+      bgTasks.push(
+        fetch('https://api.fonnte.com/send', {
           method: 'POST',
           headers: { 'Authorization': FONNTE_TOKEN, 'Content-Type': 'application/json' },
           body: JSON.stringify({ target: cs.wa_number, message: notifMsg }),
-        });
-        const d = await r.json();
-        if (!d.status) console.error('[WA Notif] Fonnte error:', JSON.stringify(d));
-      } catch(e) {
-        console.error('[WA Notif] Exception:', e.message);
-      }
+        }).then(r => r.json()).then(d => {
+          if (!d.status) console.error('[WA Notif] Fonnte error:', JSON.stringify(d));
+        }).catch(e => console.error('[WA Notif] Exception:', e.message))
+      );
     }
 
-    // Email notif ke CS (backup, fire & forget) — skip kalau BotWA aktif
+    // Email notif ke CS (backup)
     if (cs?.email && !hasBotwa) {
       const waMessageEmail = fillTemplate(
         product.followup_welcome ||
         'Halo Kak {{name}}, saya {{cs_name}}. Terima kasih sudah order ya kak!\n\nNama     : {{name}}\nNo. WA   : {{phone}}\nAlamat   : {{address}}\n\nSudah benar ya kak? 😊',
         tplVars,
       );
-      fetch(`${API_BASE}/send-order-email`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: cs.email, cs_name: cs.name,
-          customer_name, customer_wa,
-          customer_address, customer_city, customer_keluhan,
-          product_name: product.name, order_id: orderId,
-          wa_message: waMessageEmail, order_number_today: orderNumberToday,
-        }),
-      }).catch(() => {});
+      bgTasks.push(
+        fetch(`${API_BASE}/send-order-email`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: cs.email, cs_name: cs.name,
+            customer_name, customer_wa,
+            customer_address, customer_city, customer_keluhan,
+            product_name: product.name, order_id: orderId,
+            wa_message: waMessageEmail, order_number_today: orderNumberToday,
+          }),
+        }).catch(() => {})
+      );
     }
 
-    // BotWA webhook — kirim data order ke BotWA via form_token CS yang kepilih rotator
-    // Token ada di cs_team.botwa_form_token — kalau null berarti CS manual (Fonnte)
+    // BotWA webhook
     if (hasBotwa) {
       console.log('[BotWA] CS:', cs.name, '| token:', cs.botwa_form_token);
-      try {
-        const botwaRes = await fetch('https://csadsy.vercel.app/api/gmail', {
+      bgTasks.push(
+        fetch('https://csadsy.vercel.app/api/gmail', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -258,78 +275,66 @@ https://wa.me/${customer_wa}?text=${encodeURIComponent(waMessage)}`;
             produk: product.name || '',
             keluhan: customer_keluhan || '',
           }),
-        });
-        const botwaData = await botwaRes.json().catch(() => ({}));
-        console.log('[BotWA] response:', botwaRes.status, JSON.stringify(botwaData));
-      } catch(e) {
-        console.error('[BotWA] error:', e.message);
-      }
+        }).then(r => r.json().catch(() => ({}))).then(d => {
+          console.log('[BotWA] response:', JSON.stringify(d));
+        }).catch(e => console.error('[BotWA] error:', e.message))
+      );
     }
 
     // Meta CAPI
     if (product.pixel_id && product.access_token) {
-      fetch(`${API_BASE}/send-capi`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pixel_id:     product.pixel_id,
-          access_token: product.access_token,
-          event_name:   checkoutPage?.pixel_event || 'Lead',
-          event_id:     event_id || ('submit_' + orderId),
-          user_data: {
-            ph:      customer_wa,
-            em:      customer_email  || '',
-            fn:      (customer_name || '').split(' ')[0].toLowerCase(),
-            ln:      (customer_name || '').split(' ').slice(1).join(' ').toLowerCase(),
-            ct:      (customer_city || '').toLowerCase().replace(/\s/g, ''),
-            country: 'id',
-            fbc:     fbc || null,
-            fbp:     fbp || null,
-          },
-          custom_data: {
-            product_name: product.name,
-            order_id:     orderId,
-            value:        product.price || 0,
-            currency:     'IDR',
-          },
-          event_source_url: event_source_url || '',
-        }),
-      }).catch(() => {});
+      bgTasks.push(
+        fetch(`${API_BASE}/send-capi`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pixel_id:     product.pixel_id,
+            access_token: product.access_token,
+            event_name:   checkoutPage?.pixel_event || 'Lead',
+            event_id:     event_id || ('submit_' + orderId),
+            user_data: {
+              ph:      customer_wa,
+              em:      customer_email  || '',
+              fn:      (customer_name || '').split(' ')[0].toLowerCase(),
+              ln:      (customer_name || '').split(' ').slice(1).join(' ').toLowerCase(),
+              ct:      (customer_city || '').toLowerCase().replace(/\s/g, ''),
+              country: 'id',
+              fbc:     fbc || null,
+              fbp:     fbp || null,
+            },
+            custom_data: {
+              product_name: product.name,
+              order_id:     orderId,
+              value:        product.price || 0,
+              currency:     'IDR',
+            },
+            event_source_url: event_source_url || '',
+          }),
+        }).catch(() => {})
+      );
     }
 
-    // TikTok Events API — Purchase (saat order masuk)
+    // TikTok Events API
     if (product.tiktok_pixel_id && product.tiktok_access_token) {
       const ttBaseId = tiktok_event_id || ('tt_' + (event_id || orderId));
-      fetch(`${API_BASE}/send-tiktok-event`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pixel_code:   product.tiktok_pixel_id,
-          access_token: product.tiktok_access_token,
-          event_name:   'Purchase',
-          event_id:     ttBaseId,
-          user_data:    { ph: customer_wa, em: customer_email || null },
-          custom_data:  { product_id, product_name: product.name, value: product.price || 0, currency: 'IDR', order_id: orderId },
-          event_source_url: event_source_url || '',
-        }),
-      }).catch(() => {});
+      bgTasks.push(
+        fetch(`${API_BASE}/send-tiktok-event`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pixel_code:   product.tiktok_pixel_id,
+            access_token: product.tiktok_access_token,
+            event_name:   'Purchase',
+            event_id:     ttBaseId,
+            user_data:    { ph: customer_wa, em: customer_email || null },
+            custom_data:  { product_id, product_name: product.name, value: product.price || 0, currency: 'IDR', order_id: orderId },
+            event_source_url: event_source_url || '',
+          }),
+        }).catch(() => {})
+      );
     }
 
-    // ── 8. Response ───────────────────────────────────────────────────
-    return res.status(200).json({
-      ok:            true,
-      order_id:      orderId,
-      redirect_url:  redirectUrl,
-      gtm_id:        product.gtm_id   || null,
-      google_ads:    !!product.google_ads,
-      tiktok_pixel_id: product.tiktok_pixel_id || null,
-      pixel_id:      product.pixel_id || null,
-      pixel_event:   checkoutPage?.pixel_event || 'Lead',
-      product_id:    product.id,
-      product_name:  product.name,
-      product_price: selected_package?.price || product.price || 0,
-      is_duplicate:  isDuplicate,
-      is_digital:    isDigital,
-    });
+    // Run all background tasks in parallel, don't wait
+    Promise.allSettled(bgTasks).catch(() => {});
 
   } catch(e) {
     console.error('[submit-order]', e.message);

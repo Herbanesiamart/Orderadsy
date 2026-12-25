@@ -75,6 +75,7 @@ module.exports = async function handler(req, res) {
     customer_name, customer_wa: rawWA,
     customer_email, customer_address, customer_city,
     customer_note, customer_keluhan,
+    selected_package,
     event_id, tiktok_event_id, event_source_url, fbc, fbp,
   } = req.body || {};
 
@@ -87,7 +88,7 @@ module.exports = async function handler(req, res) {
   try {
     // ── 1. Get product + checkout page (parallel) — before blocked check so we have tenant_id
     const [products, checkoutPages] = await Promise.all([
-      sbGet('products', `?id=eq.${product_id}&select=id,name,slug,price,pixel_id,access_token,tiktok_pixel_id,tiktok_access_token,gtm_id,google_ads,followup_welcome,followup_redirect,tenant_id&limit=1`),
+      sbGet('products', `?id=eq.${product_id}&select=id,name,slug,price,pixel_id,access_token,tiktok_pixel_id,tiktok_access_token,gtm_id,google_ads,followup_welcome,followup_redirect,tenant_id,product_type&limit=1`),
       sbGet('checkout_pages', `?id=eq.${checkout_page_id}&select=id,pixel_event&limit=1`),
     ]);
     const product     = products[0];
@@ -136,7 +137,8 @@ module.exports = async function handler(req, res) {
     const orderNumberToday = (parseInt(cr.split('/')[1] || '0') || 0) + 1;
 
     // ── 5. INSERT order ───────────────────────────────────────────────
-    const orderData = await sbPost('orders', {
+    const isDigital = product.product_type === 'digital';
+    const orderRow = {
       checkout_page_id, product_id,
       cs_id:            cs?.id || null,
       tenant_id:        product.tenant_id || null,
@@ -149,7 +151,14 @@ module.exports = async function handler(req, res) {
       customer_keluhan: customer_keluhan || null,
       status:           'pending',
       is_duplicate:     isDuplicate,
-    });
+    };
+    // Digital product: simpan paket terpilih + set payment status
+    if (isDigital && selected_package) {
+      orderRow.selected_package = selected_package;
+      orderRow.closing_value = selected_package.price || 0;
+      orderRow.payment_status = 'pending_payment';
+    }
+    const orderData = await sbPost('orders', orderRow);
     const orderId = orderData[0]?.id;
 
     // ── 6. Build redirect URL ─────────────────────────────────────────
@@ -317,8 +326,9 @@ https://wa.me/${customer_wa}?text=${encodeURIComponent(waMessage)}`;
       pixel_event:   checkoutPage?.pixel_event || 'Lead',
       product_id:    product.id,
       product_name:  product.name,
-      product_price: product.price || 0,
+      product_price: selected_package?.price || product.price || 0,
       is_duplicate:  isDuplicate,
+      is_digital:    isDigital,
     });
 
   } catch(e) {

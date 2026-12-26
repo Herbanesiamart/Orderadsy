@@ -146,10 +146,10 @@ module.exports = async function handler(req, res) {
       customer_city:    customer_city    || null,
       customer_note:    customer_note    || null,
       customer_keluhan: customer_keluhan || null,
-      status:           'pending',
+      status:           isDigital ? 'pending_payment' : 'pending',
       is_duplicate:     isDuplicate,
     };
-    // Digital product: simpan paket terpilih + set payment status
+    // Digital product: simpan paket terpilih
     if (isDigital && selected_package) {
       orderRow.selected_package = selected_package;
       orderRow.closing_value = selected_package.price || 0;
@@ -194,7 +194,8 @@ module.exports = async function handler(req, res) {
     });
 
     // ── 8. Background tasks (SETELAH response) ──────────────────────
-    // Customer sudah dapat response, semua di bawah ini fire & forget
+    // Digital product: skip notif — CS baru diberitahu setelah bukti TF diupload
+    if (isDigital) return;
 
     // Update rotator
     if (assignedCS.length > 1) {
